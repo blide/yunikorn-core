@@ -1831,3 +1831,63 @@ func TestTryPreemption_OnNode_UGParent_With_UGPreemptorChild_OGVictimChild_As_Si
 	assert.Check(t, !alloc1.IsPreempted(), "alloc1 preempted")
 	assert.Check(t, alloc2.IsPreempted(), "alloc2 not preempted")
 }
+
+// works fine child2 preempts from child1
+func TestTryPreemption_storage_inital(t *testing.T) {
+	node1 := newNode(nodeID1, map[string]resources.Quantity{"first": 10, "storage": 2})
+	node2 := newNode(nodeID2, map[string]resources.Quantity{"first": 10, "storage": 2})
+	iterator := getNodeIteratorFn(node1, node2)
+	rootQ, err := createRootQueue(map[string]string{"first": "20", "storage": "4"})
+	assert.NilError(t, err)
+	parentQ, err := createManagedQueueGuaranteed(rootQ, "parent", true, map[string]string{"first": "20", "storage": "4"}, nil)
+	assert.NilError(t, err)
+	childQ1, err := createManagedQueueGuaranteed(parentQ, "child1", false, nil, map[string]string{"first": "10"})
+	assert.NilError(t, err)
+	childQ2, err := createManagedQueueGuaranteed(parentQ, "child2", false, nil, map[string]string{"first": "10"})
+	assert.NilError(t, err)
+
+	alloc1, alloc2, err := creatApp1(childQ1, node1, node2, map[string]resources.Quantity{"first": 10})
+	assert.NilError(t, err)
+
+	app2, ask3, err := creatApp2(childQ2, map[string]resources.Quantity{"first": 5}, "alloc3")
+	assert.NilError(t, err)
+
+	headRoom := resources.NewResourceFromMap(map[string]resources.Quantity{"storage": 4})
+	preemptor := NewPreemptor(app2, headRoom, 30*time.Second, ask3, iterator(), false)
+
+	result, ok := preemptor.TryPreemption()
+	assert.Assert(t, result != nil, "unexpected result")
+	assert.Equal(t, ok, true, "victims found")
+	assert.Check(t, alloc1.IsPreempted() || alloc2.IsPreempted(), "alloc1 or alloc2 preempted")
+}
+
+// the same setting as TestTryPreemption_storage_inital but guaranteed.storage=2 set on child1
+// preemption doesn't happen
+func TestTryPreemption_storage_storage_guaranteed(t *testing.T) {
+	node1 := newNode(nodeID1, map[string]resources.Quantity{"first": 10, "storage": 2})
+	node2 := newNode(nodeID2, map[string]resources.Quantity{"first": 10, "storage": 2})
+	iterator := getNodeIteratorFn(node1, node2)
+	rootQ, err := createRootQueue(map[string]string{"first": "20", "storage": "4"})
+	assert.NilError(t, err)
+	parentQ, err := createManagedQueueGuaranteed(rootQ, "parent", true, map[string]string{"first": "20", "storage": "4"}, nil)
+	assert.NilError(t, err)
+	// guaranteed.storage=2 added
+	childQ1, err := createManagedQueueGuaranteed(parentQ, "child1", false, nil, map[string]string{"first": "10", "storage": "2"})
+	assert.NilError(t, err)
+	childQ2, err := createManagedQueueGuaranteed(parentQ, "child2", false, nil, map[string]string{"first": "10"})
+	assert.NilError(t, err)
+
+	alloc1, alloc2, err := creatApp1(childQ1, node1, node2, map[string]resources.Quantity{"first": 10})
+	assert.NilError(t, err)
+
+	app2, ask3, err := creatApp2(childQ2, map[string]resources.Quantity{"first": 5}, "alloc3")
+	assert.NilError(t, err)
+
+	headRoom := resources.NewResourceFromMap(map[string]resources.Quantity{"storage": 4})
+	preemptor := NewPreemptor(app2, headRoom, 30*time.Second, ask3, iterator(), false)
+
+	result, ok := preemptor.TryPreemption()
+	assert.Assert(t, result != nil, "unexpected result")
+	assert.Equal(t, ok, true, "victims found")
+	assert.Check(t, alloc1.IsPreempted() || alloc2.IsPreempted(), "alloc1 or alloc2 preempted")
+}
