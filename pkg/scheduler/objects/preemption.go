@@ -197,7 +197,7 @@ func (p *Preemptor) checkPreemptionQueueGuarantees() bool {
 	for _, snapshot := range queues {
 		for _, alloc := range snapshot.PotentialVictims {
 			snapshot.RemoveAllocation(alloc.GetAllocatedResource())
-			remaining := currentQueue.GetRemainingGuaranteedResource()
+			remaining := currentQueue.GetRemainingGuaranteedResource().Mask(p.ask.GetAllocatedResource())
 			if remaining != nil && resources.StrictlyGreaterThanOrEquals(remaining, resources.Zero) {
 				return true
 			}
@@ -244,6 +244,9 @@ func (p *Preemptor) calculateVictimsByNode(nodeAvailable *resources.Resource, po
 				queueSnapshot.RemoveAllocation(victim.GetAllocatedResource())
 				preemptableResource := queueSnapshot.GetPreemptableResource()
 
+				preemptableResource = preemptableResource.Mask(victim.GetAllocatedResource())
+				oldRemaining = oldRemaining.Mask(victim.GetAllocatedResource())
+
 				// Did removing this allocation still keep the queue over-allocated?
 				// At times, over-allocation happens because of resource types in usage but not defined as guaranteed.
 				// So, as an additional check, -ve remaining guaranteed resource before removing the victim means
@@ -256,6 +259,7 @@ func (p *Preemptor) calculateVictimsByNode(nodeAvailable *resources.Resource, po
 					// add the current victim into the ask queue
 					askQueue.AddAllocation(victim.GetAllocatedResource())
 					askQueueNewRemaining := askQueue.GetRemainingGuaranteedResource()
+					askQueueNewRemaining = askQueueNewRemaining.Mask(victim.GetAllocatedResource())
 
 					// Did adding this allocation make the ask queue over - utilized?
 					if askQueueNewRemaining != nil && resources.StrictlyGreaterThan(resources.Zero, askQueueNewRemaining) {
@@ -315,6 +319,9 @@ func (p *Preemptor) calculateVictimsByNode(nodeAvailable *resources.Resource, po
 				oldRemaining := queueSnapshot.GetRemainingGuaranteedResource()
 				queueSnapshot.RemoveAllocation(victim.GetAllocatedResource())
 				preemptableResource := queueSnapshot.GetPreemptableResource()
+
+				preemptableResource = preemptableResource.Mask(victim.GetAllocatedResource())
+				oldRemaining = oldRemaining.Mask(victim.GetAllocatedResource())
 
 				// Did removing this allocation still keep the queue over-allocated?
 				// At times, over-allocation happens because of resource types in usage but not defined as guaranteed.
@@ -473,19 +480,22 @@ func (p *Preemptor) calculateAdditionalVictims(nodeVictims []*Allocation) ([]*Al
 			if queueSnapshot, ok2 := allocationsByQueueSnap[qv.QueuePath]; ok2 {
 				oldRemaining := queueSnapshot.GetRemainingGuaranteedResource()
 				queueSnapshot.RemoveAllocation(victim.GetAllocatedResource())
+				preemptableResource := queueSnapshot.GetPreemptableResource()
+
+				preemptableResource = preemptableResource.Mask(victim.GetAllocatedResource())
+				oldRemaining = oldRemaining.Mask(victim.GetAllocatedResource())
 
 				// Did removing this allocation still keep the queue over-allocated?
 				// At times, over-allocation happens because of resource types in usage but not defined as guaranteed.
 				// So, as an additional check, -ve remaining guaranteed resource before removing the victim means
 				// some really useful victim is there.
-				preemptableResource := queueSnapshot.GetPreemptableResource()
 				if resources.StrictlyGreaterThanOrEquals(preemptableResource, resources.Zero) &&
 					(oldRemaining == nil || resources.StrictlyGreaterThan(resources.Zero, oldRemaining)) {
-					askQueueRemainingAfterVictimRemoval := askQueue.GetRemainingGuaranteedResource()
+					askQueueRemainingAfterVictimRemoval := askQueue.GetRemainingGuaranteedResource().Mask(victim.GetAllocatedResource())
 
 					// add the current victim into the ask queue
 					askQueue.AddAllocation(victim.GetAllocatedResource())
-					askQueueNewRemaining := askQueue.GetRemainingGuaranteedResource()
+					askQueueNewRemaining := askQueue.GetRemainingGuaranteedResource().Mask(victim.GetAllocatedResource())
 					// Did adding this allocation make the ask queue over - utilized?
 					if askQueueNewRemaining != nil && resources.StrictlyGreaterThan(resources.Zero, askQueueNewRemaining) {
 						askQueue.RemoveAllocation(victim.GetAllocatedResource())
@@ -510,6 +520,7 @@ func (p *Preemptor) calculateAdditionalVictims(nodeVictims []*Allocation) ([]*Al
 	}
 	// At last, did the ask queue usage under or equals guaranteed quota?
 	finalRemainingRes := askQueue.GetRemainingGuaranteedResource()
+	finalRemainingRes = finalRemainingRes.Mask(p.ask.GetAllocatedResource())
 	if finalRemainingRes != nil && resources.StrictlyGreaterThanOrEquals(finalRemainingRes, resources.Zero) {
 		return victims, true
 	}

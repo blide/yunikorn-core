@@ -1156,3 +1156,22 @@ func (r *Resource) DominantResourceType(capacity *Resource) string {
 	}
 	return dominant
 }
+
+func (r *Resource) Mask(mask *Resource) *Resource {
+	if r == nil {
+		return nil
+	}
+
+	masked := r.Clone()
+	for k := range masked.Resources {
+		if _, exists := mask.Resources[k]; !exists {
+			delete(masked.Resources, k)
+		}
+	}
+
+	if len(masked.Resources) == 0 {
+		return nil
+	}
+
+	return masked
+}

@@ -90,6 +90,23 @@ func creatApp1(
 	return alloc1, alloc2, nil
 }
 
+func addAllocationToApp(app *Application, node *Node, name string, rec map[string]resources.Quantity) (*Allocation, error) {
+	ask := newAllocationAsk(name, app.ApplicationID, resources.NewResourceFromMap(rec))
+	ask.createTime = time.Now().Add(-1 * time.Minute)
+	if err := app.AddAllocationAsk(ask); err != nil {
+		return nil, err
+	}
+
+	alloc := newAllocationWithKey(name, app.ApplicationID, node.NodeID, resources.NewResourceFromMap(rec))
+	alloc.createTime = ask.createTime
+	app.AddAllocation(alloc)
+	if !node.TryAddAllocation(alloc) {
+		return nil, fmt.Errorf("node alloc1 failed")
+	}
+
+	return alloc, nil
+}
+
 func creatApp2(
 	childQ2 *Queue,
 	app2Res map[string]resources.Quantity,
@@ -1301,6 +1318,10 @@ func TestTryPreemption_AskResTypesSame_GuaranteedSetOnPreemptorSide(t *testing.T
 	defer plugins.UnregisterSchedulerPlugins()
 
 	result, ok := preemptor.TryPreemption()
+	for name, queue := range preemptor.allocationsByQueue {
+		fmt.Println("GetRemainingGuaranteed", name, queue.GetRemainingGuaranteedResource())
+	}
+
 	assert.Assert(t, result != nil, "no result")
 	assert.NilError(t, plugin.GetPredicateError())
 	assert.Assert(t, ok, "no victims found")
@@ -1887,6 +1908,51 @@ func TestTryPreemption_storage_storage_guaranteed(t *testing.T) {
 	preemptor := NewPreemptor(app2, headRoom, 30*time.Second, ask3, iterator(), false)
 
 	result, ok := preemptor.TryPreemption()
+
+	for name, queue := range preemptor.allocationsByQueue {
+		fmt.Println("GetRemainingGuaranteed", name, queue.GetRemainingGuaranteedResource())
+	}
+
+	assert.Assert(t, result != nil, "unexpected result")
+	assert.Equal(t, ok, true, "victims found")
+	assert.Check(t, alloc1.IsPreempted() || alloc2.IsPreempted(), "alloc1 or alloc2 preempted")
+}
+
+// works fine child2 preempts from child1
+func TestTryPreemption_storage2_inital(t *testing.T) {
+	node1 := newNode(nodeID1, map[string]resources.Quantity{"first": 10, "storage": 2})
+	node2 := newNode(nodeID2, map[string]resources.Quantity{"first": 10, "storage": 2})
+	iterator := getNodeIteratorFn(node1, node2)
+	rootQ, err := createRootQueue(map[string]string{"first": "20", "storage": "4"})
+	assert.NilError(t, err)
+	parentQ, err := createManagedQueueGuaranteed(rootQ, "parent", true, map[string]string{"first": "20", "storage": "4"}, nil)
+	assert.NilError(t, err)
+	childQ1, err := createManagedQueueGuaranteed(parentQ, "child1", false, nil, map[string]string{"first": "10", "storage": "2"})
+	assert.NilError(t, err)
+	childQ2, err := createManagedQueueGuaranteed(parentQ, "child2", false, nil, map[string]string{"first": "10", "storage": "1"})
+	assert.NilError(t, err)
+
+	// createAllocation(allocationKey string, app string, nodeID string, allowPreemption bool, isOriginator bool, priority int32, res *resources.Resource)
+
+	alloc1, alloc2, err := creatApp1(childQ1, node1, node2, map[string]resources.Quantity{"first": 8, "storage": 1})
+	assert.NilError(t, err)
+
+	app1 := childQ1.applications[appID1]
+	_, err = addAllocationToApp(app1, node1, "alloc4", map[string]resources.Quantity{"first": 1, "storage": 1})
+	assert.NilError(t, err)
+
+	app2, ask3, err := creatApp2(childQ2, map[string]resources.Quantity{"first": 4, "storage": 1}, "alloc3")
+	assert.NilError(t, err)
+
+	headRoom := resources.NewResourceFromMap(map[string]resources.Quantity{"storage": 4})
+	preemptor := NewPreemptor(app2, headRoom, 30*time.Second, ask3, iterator(), false)
+
+	result, ok := preemptor.TryPreemption()
+
+	for name, queue := range preemptor.allocationsByQueue {
+		fmt.Println("GetRemainingGuaranteed", name, queue.GetRemainingGuaranteedResource())
+	}
+
 	assert.Assert(t, result != nil, "unexpected result")
 	assert.Equal(t, ok, true, "victims found")
 	assert.Check(t, alloc1.IsPreempted() || alloc2.IsPreempted(), "alloc1 or alloc2 preempted")
